@@ -12,8 +12,9 @@
     --heading: #6ba834;
     /* zelfde groen, donkerder voor leesbare tussenkopjes en labels */
     --subheading: #3f631e;
-    /* blauwgroen van de vogel in het logo (Illustrator-origineel): hover en actieve menuknop, verzendknop */
-    --accent: #3c9caa;
+    /* blauwgroen van de vogel in het logo (origineel #3c9caa), donkerder zodat witte letters goed leesbaar zijn:
+       knoppen, hover en actieve menuknop */
+    --knop: #307d88;
     --link: #0097aa;
     --line: #e4e4e4;
     --footer: #707070;
@@ -96,19 +97,64 @@ a {
 
 .site-nav a {
     display: inline-block;
-    padding: 6px 10px;
-    font-size: 0.74rem;
+    padding: 9px 14px;
+    font-size: 0.95rem;
     font-weight: 500;
     letter-spacing: 0.03em;
     text-transform: uppercase;
-    color: var(--heading);
+    color: var(--subheading);
     transition: color 0.2s ease, background-color 0.2s ease;
 }
 
 .site-nav a:hover,
 .site-nav a.is-active {
     color: #fff;
-    background: var(--accent);
+    background: var(--knop);
+}
+
+.intro {
+    margin-bottom: 30px;
+    text-align: center;
+}
+
+.intro-regel {
+    margin-bottom: 16px;
+    font-size: 1.2rem;
+    line-height: 1.45;
+    color: var(--subheading);
+}
+
+.acties {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.intro .acties {
+    justify-content: center;
+}
+
+.acties .knop {
+    padding: 11px 20px;
+    font-size: 1rem;
+    line-height: 1.4;
+    text-align: center;
+    text-decoration: none;
+    color: #fff;
+    background: var(--knop);
+    border: 2px solid var(--knop);
+    transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.acties .knop-rand,
+.acties .knop:hover {
+    color: var(--subheading);
+    background: var(--surface);
+}
+
+.acties .knop-rand:hover {
+    color: #fff;
+    background: var(--knop);
 }
 
 .hero {
@@ -120,6 +166,12 @@ a {
 
 .hero img {
     object-fit: cover;
+}
+
+/* Home: lagere foto, zodat de tekst op de computer meteen in beeld komt */
+.hero-laag img {
+    max-height: 340px;
+    object-position: 50% 45%;
 }
 
 .page-content {
@@ -169,7 +221,7 @@ a {
     margin-bottom: 16px;
     padding: 10px 12px;
     font: inherit;
-    font-size: 0.98rem;
+    font-size: 1rem;    /* onder 16 px zoomt een iPhone in */
     color: var(--text);
     background: var(--surface);
     border: 1px solid #c8c8c8;
@@ -195,7 +247,7 @@ a {
     letter-spacing: 0.03em;
     text-transform: uppercase;
     color: #fff;
-    background: var(--accent);
+    background: var(--knop);
     border: 0;
     cursor: pointer;
 }
@@ -215,6 +267,11 @@ a {
 
 .form-status.is-error {
     color: #b42318;
+}
+
+.form-status.is-error a {
+    color: inherit;
+    font-weight: 700;
 }
 
 /* honeypot buiten beeld; display:none slaan sommige bots over */
@@ -244,6 +301,21 @@ a {
 
     .site-logo img {
         height: 120px;
+    }
+
+    .site-nav a {
+        padding: 9px 11px;
+    }
+
+    /* twee knoppen naast elkaar op een gewone telefoon */
+    .acties {
+        gap: 8px;
+    }
+
+    .acties .knop {
+        flex: 1 1 auto;
+        padding: 11px 8px;
+        font-size: 0.95rem;
     }
 
     .site-nav ul {

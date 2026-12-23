@@ -30,7 +30,9 @@ form.addEventListener("submit", async (event) => {
     } catch (error) {
         button.disabled = false;
         button.textContent = "Opnieuw proberen";
-        status.textContent = "Het versturen is niet gelukt. Probeer het later opnieuw of mail ons direct.";
+        status.innerHTML = 'Het versturen is niet gelukt. Uw tekst staat er nog. Bel '
+            + '<a href="tel:+31645240824">06 45 24 08 24</a> of mail '
+            + '<a href="mailto:info@pmspecialcleaning.nl">info@pmspecialcleaning.nl</a>.';
         status.classList.add("is-error");
     }
 });
