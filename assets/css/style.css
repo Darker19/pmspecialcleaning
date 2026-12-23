@@ -15,7 +15,7 @@
     /* blauwgroen van de vogel in het logo (origineel #3c9caa), donkerder zodat witte letters goed leesbaar zijn:
        knoppen, hover en actieve menuknop */
     --knop: #307d88;
-    --link: #0097aa;
+    --link: #307d88;
     --line: #e4e4e4;
     --footer: #707070;
     --shadow: 0 18px 45px rgba(0, 0, 0, 0.08);
@@ -168,7 +168,7 @@ a {
     object-fit: cover;
 }
 
-/* Home: lagere foto, zodat de tekst op de computer meteen in beeld komt */
+/* Home: lagere foto, zodat de tekst op de computer eerder in beeld komt */
 .hero-laag img {
     max-height: 340px;
     object-position: 50% 45%;
@@ -307,7 +307,7 @@ a {
         padding: 9px 11px;
     }
 
-    /* twee knoppen naast elkaar op een gewone telefoon */
+    /* twee knoppen naast elkaar als het past (vanaf ongeveer 375 px) */
     .acties {
         gap: 8px;
     }
