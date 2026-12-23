@@ -2,6 +2,7 @@
 // Contactformulier van pmspecialcleaning.nl. Caddy stuurt POST /contact-verzenden.php hierheen.
 // Controleert het bericht, beperkt het aantal per bezoeker en per dag, en verstuurt via Migadu (formulier@ -> info@).
 // Lukt versturen niet, of is de daglimiet bereikt, dan wordt het bericht bewaard en later verstuurd (zie lib/bewaard-versturen.php).
+// Lukt ook bewaren niet, dan krijgt de bezoeker een foutmelding en blijft de tekst in het formulier staan.
 
 require '/app/lib/mail.php';
 
@@ -68,12 +69,15 @@ if ($teVeel) {
 
 $b = ['naam' => $naam, 'email' => $email, 'telefoon' => $telefoon, 'bericht' => $bericht, 'tijd' => $nu];
 
-// Daglimiet voor formulier@: daarboven bewaren in plaats van mailen. De bezoeker merkt er niets van.
-if (dagTeller(1) < 0) {
-    bewaar($b, 'daglimiet');
-    antwoord(200, 'OK');
+// Niet verstuurd (daglimiet, storing of geweigerd)? Dan bewaren, het volgende uur wordt het opnieuw geprobeerd.
+// De bezoeker merkt er niets van.
+try {
+    $uitkomst = verstuur(maakMail($b));
+} catch (Throwable $e) {
+    error_log('Fout bij versturen: ' . $e->getMessage());
+    $uitkomst = 'fout';
 }
-if (!verstuur($b)) {
-    bewaar($b, 'versturen mislukt');
+if ($uitkomst !== 'ok' && !bewaar($b, $uitkomst)) {
+    antwoord(500, 'Versturen lukte niet. Mail uw bericht naar ' . (getenv('MAIL_TO') ?: 'info@pmspecialcleaning.nl') . '.');
 }
 antwoord(200, 'OK');

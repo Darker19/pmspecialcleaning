@@ -1,6 +1,6 @@
 <?php
-// Gedeelde functies voor het contactformulier: versturen via Migadu (SMTP) en bewaren als het niet mag of lukt.
-// Instellingen komen uit .env (zie compose.yml en .env.example).
+// Gedeelde functies voor het contactformulier van pmspecialcleaning.nl: versturen via Migadu (SMTP)
+// en bewaren als het niet mag of lukt. Instellingen komen uit .env (zie compose.yml en .env.example).
 
 const DATA = '/app/data';
 const BEWAARD = DATA . '/bewaard';      // berichten die (nog) niet gemaild zijn
@@ -14,11 +14,8 @@ function instelling(string $naam): string {
     return $waarde;
 }
 
-// Zet het bericht in een losse mail (platte tekst, UTF-8).
+// Zet het bericht in een losse mail.
 function maakMail(array $b): string {
-    $van = instelling('MAIL_FROM');
-    $aan = instelling('MAIL_TO');
-    $domein = substr(strrchr($van, '@'), 1);
     $replyNaam = str_replace(['"', '<', '>', ',', ';', '\\'], '', $b['naam']);
 
     $tekst = "Nieuw bericht via het contactformulier van pmspecialcleaning.nl\n\n"
@@ -29,13 +26,33 @@ function maakMail(array $b): string {
         . $b['bericht'] . "\n\n"
         . "-- \nBeantwoorden gaat rechtstreeks naar {$b['email']}.\n";
 
+    return bouwMail('Contactformulier: ' . $b['naam'], $tekst, $b['tijd'], [
+        'Reply-To: ' . mb_encode_mimeheader($replyNaam, 'UTF-8') . " <{$b['email']}>",
+    ]);
+}
+
+// Seintje aan info@ dat een bericht vaststaat. Bewust zonder tekst van de bezoeker:
+// die kan juist de reden zijn dat de mail geweigerd wordt.
+function maakSeintje(array $b, string $bestand): string {
+    return bouwMail('Contactformulier: een bericht kan niet verstuurd worden',
+        "Een bericht via pmspecialcleaning.nl van " . date('d-m-Y H:i', $b['tijd']) . " kan niet gemaild worden.\n"
+        . "Vraag Ricardo om het op te zoeken, want iemand wacht op antwoord.\n\n"
+        . "Voor Ricardo: het staat op de server in /srv/pmcleaning-contact/data/bewaard:\n" . basename($bestand) . "\n"
+        . "De server blijft het proberen. Is er al geantwoord? Haal het bestand dan weg.\n", time());
+}
+
+// Een mail van formulier@ naar info@ (platte tekst, UTF-8).
+function bouwMail(string $onderwerp, string $tekst, int $tijd, array $extra = []): string {
+    $van = instelling('MAIL_FROM');
+    $domein = substr(strrchr($van, '@'), 1);
     $kop = [
         'From: ' . mb_encode_mimeheader('Website PM Specialcleaning', 'UTF-8') . " <$van>",
-        "To: <$aan>",
-        'Reply-To: ' . mb_encode_mimeheader($replyNaam, 'UTF-8') . " <{$b['email']}>",
-        'Subject: ' . mb_encode_mimeheader('Contactformulier: ' . $b['naam'], 'UTF-8'),
-        'Date: ' . date(DATE_RFC2822, $b['tijd']),
-        'Message-ID: <' . bin2hex(random_bytes(12)) . "@$domein>",
+        'To: <' . instelling('MAIL_TO') . '>',
+        ...$extra,
+        'Subject: ' . mb_encode_mimeheader($onderwerp, 'UTF-8'),
+        'Date: ' . date(DATE_RFC2822, $tijd),
+        // Steeds hetzelfde voor hetzelfde bericht, zodat een dubbele mail te herkennen is
+        'Message-ID: <' . substr(hash('sha256', $onderwerp . $tekst . $tijd), 0, 24) . "@$domein>",
         'MIME-Version: 1.0',
         'Content-Type: text/plain; charset=UTF-8',
         'Content-Transfer-Encoding: base64',
@@ -43,9 +60,15 @@ function maakMail(array $b): string {
     return implode("\r\n", $kop) . "\r\n\r\n" . chunk_split(base64_encode($tekst), 76, "\r\n");
 }
 
-// Verstuurt via smtps://smtp.migadu.com:465. Geeft true terug als Migadu het bericht heeft aangenomen.
-function verstuur(array $b): bool {
-    $mail = maakMail($b);
+// Verstuurt een mail via smtps://<SMTP_HOST>:465 en telt hem mee voor de daglimiet als het lukt. Uitkomst:
+//   'ok'         Migadu heeft de mail aangenomen
+//   'daglimiet'  vandaag is er geen ruimte meer, niet geprobeerd
+//   'geweigerd'  Migadu weigert deze mail; een andere mail kan wel lukken
+//   'storing'    geen verbinding of inloggen lukt niet
+function verstuur(string $mail): string {
+    if (dagTeller(1) < 0) {
+        return 'daglimiet';
+    }
     $pos = 0;
     $ch = curl_init('smtps://' . instelling('SMTP_HOST') . ':465');
     curl_setopt_array($ch, [
@@ -63,26 +86,45 @@ function verstuur(array $b): bool {
         CURLOPT_TIMEOUT => 20,
         CURLOPT_CONNECTTIMEOUT => 10,
     ]);
-    $ok = curl_exec($ch) !== false;
-    if (!$ok) {
-        // Komt in `docker compose logs`; zonder de inhoud van het bericht
-        error_log('Versturen via Migadu mislukt: ' . curl_error($ch));
+    if (curl_exec($ch) !== false) {
+        return 'ok';
     }
-    return $ok;
+    // Komt in `docker compose logs`; zonder de inhoud van het bericht
+    error_log('Versturen via Migadu mislukt: ' . curl_error($ch));
+    // Fout 67 = inloggen geweigerd (PHP heeft daar geen naam voor)
+    $code = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);   // laatste antwoord van de mailserver
+    dagTeller(-1);
+    return $code >= 400 && curl_errno($ch) !== 67 ? 'geweigerd' : 'storing';
 }
 
 // Bewaart een bericht als JSON-bestand, zodat het later alsnog gemaild kan worden.
-function bewaar(array $b, string $reden): void {
-    if (!is_dir(BEWAARD)) {
-        mkdir(BEWAARD, 0700, true);
+// Geeft false terug als dat niet lukt; meld de bezoeker dan nooit dat het verstuurd is.
+function bewaar(array $b, string $reden): bool {
+    if (!is_dir(BEWAARD) && !mkdir(BEWAARD, 0700, true) && !is_dir(BEWAARD)) {
+        return false;
     }
     $b['reden'] = $reden;
     $bestand = BEWAARD . '/' . date('Ymd-His', $b['tijd']) . '-' . bin2hex(random_bytes(4)) . '.json';
-    file_put_contents($bestand, json_encode($b, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT), LOCK_EX);
-    error_log("Bericht bewaard ($reden): " . basename($bestand));
+    $ok = schrijfBericht($bestand, $b);
+    error_log($ok ? "Bericht bewaard ($reden): " . basename($bestand) : "BERICHT NIET BEWAARD ($reden)");
+    return $ok;
 }
 
-// Teller per dag voor alles wat via formulier@ verstuurd is. $erbij = 0 leest alleen.
+// Schrijft eerst een tijdelijk bestand, zodat er nooit een half bericht staat (volle schijf, of net op het hele uur).
+function schrijfBericht(string $bestand, array $b): bool {
+    $json = json_encode($b, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE);
+    if ($json === false) {
+        return false;
+    }
+    $tijdelijk = $bestand . '.tmp';
+    if (file_put_contents($tijdelijk, $json) !== strlen($json) || !rename($tijdelijk, $bestand)) {
+        @unlink($tijdelijk);
+        return false;
+    }
+    return true;
+}
+
+// Teller per dag voor alles wat via formulier@ verstuurd is. $erbij = 0 leest alleen, -1 geeft een plek terug.
 // Geeft het aantal van vandaag terug, of -1 als er geen ruimte meer is.
 function dagTeller(int $erbij = 0): int {
     $fp = fopen(DATA . '/verstuurd.json', 'c+');
@@ -100,6 +142,9 @@ function dagTeller(int $erbij = 0): int {
             $t['aantal'] += $erbij;
             $resultaat = $t['aantal'];
         }
+    } elseif ($erbij < 0) {
+        $t['aantal'] = max(0, $t['aantal'] + $erbij);
+        $resultaat = $t['aantal'];
     }
     ftruncate($fp, 0);
     rewind($fp);
